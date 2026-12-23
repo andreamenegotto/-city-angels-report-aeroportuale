@@ -5,7 +5,6 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
-  BarChart3,
   Camera,
   Car,
   Check,
@@ -87,7 +86,6 @@ import { SearchableLocationInput } from './components/SearchableLocationInput';
 import { SearchableUserPicker } from './components/SearchableUserPicker';
 import { CompilationQuickSearchToolbar } from './components/CompilationQuickSearchToolbar';
 import { GoogleDriveArchivePanel } from './components/GoogleDriveArchivePanel';
-import { StatisticsPanel } from './components/StatisticsPanel';
 import {
   DriveFileMetadata,
   archiveReportToSharedDriveFolder,
@@ -126,7 +124,6 @@ import {
 import {
   generateAndDownloadReportPdf,
   generateReportPdfBlob,
-  generateStatisticsPdf,
 } from './utils/pdfGenerator';
 import {
   subscribeToActiveDraft,
@@ -156,7 +153,7 @@ import {
 import { USER_REGISTRY, KNOWN_LOCATIONS, formatUserRegistryName } from './utils/userRegistryData';
 import { UserRegistryPanel } from './components/UserRegistryPanel';
 
-type ActiveTab = 'form' | 'preview' | 'registry' | 'drive' | 'stats' | 'corporate' | 'history';
+type ActiveTab = 'form' | 'preview' | 'registry' | 'drive' | 'corporate' | 'history';
 
 const STORAGE_KEY_REPORT = 'city_angels_airport_report_v6';
 const STORAGE_KEY_CORP = 'city_angels_corporate_config_v3';
@@ -3594,18 +3591,6 @@ export default function App() {
           </div>
           <button
             type="button"
-            onClick={() => setActiveTab('stats')}
-            className={`py-1 transition-colors border-b-2 cursor-pointer flex items-center gap-1.5 ${
-              activeTab === 'stats'
-                ? 'border-[#df0a14] text-white'
-                : 'border-transparent text-slate-300 hover:text-white'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
-            <span>Statistiche</span>
-          </button>
-          <button
-            type="button"
             onClick={() => setActiveTab('corporate')}
             className={`py-1 transition-colors border-b-2 cursor-pointer ${
               activeTab === 'corporate'
@@ -3794,16 +3779,6 @@ export default function App() {
             <span>{isDriveLoggedIn ? 'Connesso' : 'Disconnesso'}</span>
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setActiveTab('stats')}
-          className={`px-3 py-1.5 rounded whitespace-nowrap flex items-center gap-1 ${
-            activeTab === 'stats' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <BarChart3 className="w-3.5 h-3.5 text-[#df0a14]" />
-          <span>Statistiche Presenze</span>
-        </button>
         <button
           type="button"
           onClick={() => setActiveTab('corporate')}
@@ -5648,118 +5623,6 @@ export default function App() {
                 <span>Apri Elenco &amp; Gestione Report</span>
               </button>
             </div>
-          </div>
-        )}
-
-        {/* TAB 5: STATISTICHE PRESENZE (MODELLO CONSOLIDATO 2026) */}
-        {activeTab === 'stats' && (
-          <div className="no-print">
-            <StatisticsPanel
-              historyReports={historyReports}
-              currentReport={report}
-              onUpdateHistoryReport={(updatedEntry) => {
-                setHistoryReports((prev) => {
-                  const merged = mergeReportEntries(prev, [updatedEntry]);
-                  try {
-                    localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(merged));
-                  } catch {
-                    // ignore
-                  }
-                  const userLabel = resolveAuthorName(report, driveUser, roster, activeOperator);
-                  pushSharedArchiveToCloud(merged, userLabel).catch(() => {});
-                  return merged;
-                });
-                if (
-                  report &&
-                  Number(report.numeroReport) === Number(updatedEntry.report?.numeroReport) &&
-                  getReportYear(report) === getReportYear(updatedEntry.report, updatedEntry.fileName, updatedEntry.id)
-                ) {
-                  setReport(JSON.parse(JSON.stringify(updatedEntry.report)));
-                  currentReportRef.current = updatedEntry.report;
-                  try {
-                    localStorage.setItem(STORAGE_KEY_REPORT, JSON.stringify(updatedEntry.report));
-                  } catch {
-                    // ignore
-                  }
-                }
-              }}
-              onNotice={showNotice}
-              onGenerateStatsPdf={async () => {
-                const rows = historyReports.map((item) => {
-                  const rep = item.report;
-                  const num = rep.numeroReport ?? 0;
-                  const sumRil = (rep.rilevazioni || []).reduce(
-                    (sum, r) => sum + (Number.isFinite(Number(r.numeroUtenti)) ? Math.max(0, Number(r.numeroUtenti)) : 0),
-                    0
-                  );
-                  const presenze = Number.isFinite((rep as any).totalePresenzeOverride)
-                    ? Number((rep as any).totalePresenzeOverride)
-                    : sumRil > 0
-                    ? sumRil
-                    : (Number.isFinite((rep as any).totalePresenze) ? Number((rep as any).totalePresenze) : 0);
-                  const rilColloqui = (rep.rilevazioni || []).filter((r) => r.aggancioEffettuato).length;
-                  const colloqui = Number.isFinite((rep as any).totaleColloquiOverride)
-                    ? Number((rep as any).totaleColloquiOverride)
-                    : Number.isFinite((rep as any).colloquiCount)
-                    ? Number((rep as any).colloquiCount)
-                    : rilColloqui;
-                  const affiancamento = getSaracinoAffiancamentoForReport(rep);
-                  return {
-                    numeroReport: num,
-                    data: rep.data,
-                    caposervizio: rep.caposervizio || 'Andrea Menegotto',
-                    presenze,
-                    colloqui,
-                    affiancamentoSaracino: affiancamento,
-                  };
-                });
-
-                if (rows.length === 0) {
-                  // Genera con i dati campione del Modello Ufficiale 2026 (Gen - Set 2026)
-                  rows.push(
-                    { numeroReport: 1, data: '2026-01-08', caposervizio: 'Andrea Menegotto', presenze: 41, colloqui: 0, affiancamentoSaracino: '' },
-                    { numeroReport: 2, data: '2026-01-15', caposervizio: 'Andrea Menegotto', presenze: 45, colloqui: 0, affiancamentoSaracino: '' },
-                    { numeroReport: 3, data: '2026-01-22', caposervizio: 'Andrea Menegotto', presenze: 75, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 4, data: '2026-01-29', caposervizio: 'Andrea Menegotto', presenze: 45, colloqui: 3, affiancamentoSaracino: '' },
-                    { numeroReport: 5, data: '2026-02-05', caposervizio: 'Andrea Menegotto', presenze: 60, colloqui: 4, affiancamentoSaracino: '' },
-                    { numeroReport: 6, data: '2026-02-12', caposervizio: 'Andrea Menegotto', presenze: 10, colloqui: 1, affiancamentoSaracino: 'Sì (Pratiche rimpatrio)' },
-                    { numeroReport: 7, data: '2026-02-19', caposervizio: 'Andrea Menegotto', presenze: 49, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 8, data: '2026-02-26', caposervizio: 'Andrea Menegotto', presenze: 42, colloqui: 0, affiancamentoSaracino: 'Sì (Intervento 25/02)' },
-                    { numeroReport: 9, data: '2026-03-05', caposervizio: 'Andrea Menegotto', presenze: 41, colloqui: 0, affiancamentoSaracino: '' },
-                    { numeroReport: 10, data: '2026-03-12', caposervizio: 'Andrea Menegotto', presenze: 37, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 11, data: '2026-03-19', caposervizio: 'Andrea Menegotto', presenze: 44, colloqui: 3, affiancamentoSaracino: '' },
-                    { numeroReport: 12, data: '2026-03-26', caposervizio: 'Andrea Menegotto', presenze: 59, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 13, data: '2026-04-02', caposervizio: 'Andrea Menegotto', presenze: 55, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 14, data: '2026-04-09', caposervizio: 'Andrea Menegotto', presenze: 41, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 15, data: '2026-04-16', caposervizio: 'Andrea Menegotto', presenze: 43, colloqui: 3, affiancamentoSaracino: '' },
-                    { numeroReport: 16, data: '2026-04-23', caposervizio: 'Andrea Menegotto', presenze: 36, colloqui: 3, affiancamentoSaracino: 'Sì (Intervento in loco)' },
-                    { numeroReport: 17, data: '2026-04-29', caposervizio: 'Andrea Menegotto', presenze: 43, colloqui: 4, affiancamentoSaracino: '' },
-                    { numeroReport: 18, data: '2026-05-07', caposervizio: 'Andrea Menegotto', presenze: 47, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 19, data: '2026-05-14', caposervizio: 'Andrea Menegotto', presenze: 45, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 20, data: '2026-05-21', caposervizio: 'Andrea Menegotto', presenze: 41, colloqui: 0, affiancamentoSaracino: '' },
-                    { numeroReport: 21, data: '2026-05-27', caposervizio: 'Andrea Menegotto', presenze: 51, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 22, data: '2026-06-04', caposervizio: 'Andrea Menegotto', presenze: 63, colloqui: 3, affiancamentoSaracino: '' },
-                    { numeroReport: 23, data: '2026-06-11', caposervizio: 'Andrea Menegotto', presenze: 31, colloqui: 5, affiancamentoSaracino: '' },
-                    { numeroReport: 24, data: '2026-06-18', caposervizio: 'Andrea Menegotto', presenze: 37, colloqui: 4, affiancamentoSaracino: '' },
-                    { numeroReport: 25, data: '2026-06-25', caposervizio: 'Andrea Menegotto', presenze: 46, colloqui: 1, affiancamentoSaracino: 'Sì (Affiancamento)' },
-                    { numeroReport: 26, data: '2026-07-02', caposervizio: 'Andrea Menegotto', presenze: 50, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 27, data: '2026-07-16', caposervizio: 'Andrea Menegotto', presenze: 38, colloqui: 3, affiancamentoSaracino: '' },
-                    { numeroReport: 28, data: '2026-07-23', caposervizio: 'Andrea Menegotto', presenze: 42, colloqui: 3, affiancamentoSaracino: '' },
-                    { numeroReport: 29, data: '2026-07-30', caposervizio: 'Andrea Menegotto', presenze: 36, colloqui: 1, affiancamentoSaracino: 'Sì (Affiancamento)' },
-                    { numeroReport: 30, data: '2026-08-06', caposervizio: 'Andrea Menegotto', presenze: 55, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 31, data: '2026-09-03', caposervizio: 'Andrea Menegotto', presenze: 46, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 32, data: '2026-09-10', caposervizio: 'Andrea Menegotto', presenze: 53, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 33, data: '2026-09-17', caposervizio: 'Andrea Menegotto', presenze: 61, colloqui: 1, affiancamentoSaracino: '' },
-                    { numeroReport: 34, data: '2026-09-24', caposervizio: 'Andrea Menegotto', presenze: 60, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 35, data: '2026-10-01', caposervizio: 'Andrea Menegotto', presenze: 76, colloqui: 2, affiancamentoSaracino: '' },
-                    { numeroReport: 36, data: '2026-10-08', caposervizio: 'Andrea Menegotto', presenze: 48, colloqui: 2, affiancamentoSaracino: 'Sì (Affiancamento)' }
-                  );
-                }
-
-                await generateStatisticsPdf(rows);
-                showNotice('Report Statistico Consolidato PDF generato con successo!');
-              }}
-            />
           </div>
         )}
 

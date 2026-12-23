@@ -706,6 +706,7 @@ export interface DriveFolderHierarchyResult {
   rootFolder: DriveFolderMetadata;
   subfolders: { id: string; name: string; fileCount: number }[];
   target2026FolderId?: string;
+  target2027FolderId?: string;
   allFiles: DriveFileMetadata[];
   historicalReports: HistoricalReportEntry[];
 }
@@ -760,7 +761,7 @@ export async function getSharedDriveFolderInfo(
  */
 export async function ensureSubfolderInDrive(
   parentFolderId: string,
-  subfolderName = '2026'
+  subfolderName = '2027'
 ): Promise<{ id: string; name: string }> {
   const token = await getAccessToken();
   if (!token) {
@@ -925,6 +926,7 @@ export async function scanDriveHierarchyRecursively(
   const allFiles: DriveFileMetadata[] = [];
   const subfoldersInfo: { id: string; name: string; fileCount: number }[] = [];
   let target2026FolderId: string | undefined;
+  let target2027FolderId: string | undefined;
 
   // Breadth-first traversal of all subfolders up to 4 levels deep
   interface QueueItem {
@@ -957,11 +959,15 @@ export async function scanDriveHierarchyRecursively(
         });
       }
 
-      // Check if current or subfolder is 2026
+      // Check if current or subfolder is 2026 or 2027
       for (const sub of items.subfolders) {
         const is2026 = sub.name.trim() === '2026' || sub.name.toLowerCase().includes('2026');
         if (is2026 && !target2026FolderId) {
           target2026FolderId = sub.id;
+        }
+        const is2027 = sub.name.trim() === '2027' || sub.name.toLowerCase().includes('2027');
+        if (is2027 && !target2027FolderId) {
+          target2027FolderId = sub.id;
         }
 
         if (!visited.has(sub.id) && current.depth < 4) {
@@ -980,18 +986,18 @@ export async function scanDriveHierarchyRecursively(
     }
   }
 
-  // If no 2026 subfolder was discovered, automatically ensure it exists for continuous archiving
-  if (!target2026FolderId) {
+  // Assicura che la sottocartella 2027 sia individuata per l'archiviazione attiva
+  if (!target2027FolderId) {
     try {
-      const ensured = await ensureSubfolderInDrive(rootFolderId, '2026');
-      target2026FolderId = ensured.id;
+      const ensured = await ensureSubfolderInDrive(rootFolderId, '2027');
+      target2027FolderId = ensured.id;
       subfoldersInfo.push({
         id: ensured.id,
-        name: '2026',
+        name: ensured.name || '2027',
         fileCount: 0,
       });
     } catch (createErr) {
-      console.warn('Impossibile verificare/creare sottocartella 2026:', createErr);
+      console.warn('Impossibile verificare sottocartella 2027:', createErr);
     }
   }
 
@@ -1256,6 +1262,7 @@ export async function scanDriveHierarchyRecursively(
     rootFolder: rootInfo,
     subfolders: subfoldersInfo,
     target2026FolderId,
+    target2027FolderId,
     allFiles,
     historicalReports: mergeReportEntries([], historicalReports),
   };
@@ -1358,15 +1365,15 @@ async function uploadBlobToDriveFolder(
 }
 
 /**
- * Archives both the A4 PDF report and the structured JSON report directly into the '2026' subfolder
- * of the shared Google Drive folder (ensuring continuity for Report 36 and onward).
+ * Archives both the A4 PDF report and the structured JSON report directly into the '2027' subfolder
+ * of the shared Google Drive folder.
  */
 export async function archiveReportToSharedDriveFolder(
   rootFolderId: string,
   reportEntry: HistoricalReportEntry,
   pdfBlob: Blob,
   pdfFileName: string,
-  subfolderName = '2026'
+  subfolderName = '2027'
 ): Promise<{
   pdfFile: DriveFileMetadata;
   jsonFile: DriveFileMetadata;

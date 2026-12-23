@@ -175,7 +175,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
         onReportsSyncedFromDrive(reports);
       }
       onNotice(
-        `Cartella Google Drive "${info.name}" e sottocartelle sincronizzate (${files.length} file trovati in 2025/2026, ${reports.length} report strutturati caricati).`
+        `Cartella Google Drive "${info.name}" e sottocartelle sincronizzate (${files.length} file trovati in 2025/2026/2027, ${reports.length} report strutturati caricati).`
       );
     } catch (err: any) {
       setDriveError(
@@ -209,7 +209,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
         totalEngagements
       );
 
-      const targetSubfolder = String(getReportYear(report));
+      const targetSubfolder = String(Math.max(2027, getReportYear(report)));
       const { pdfFile, jsonFile, targetFolderName } = await archiveReportToSharedDriveFolder(
         folderId,
         localEntry,
@@ -426,20 +426,20 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
             <span>
               {isArchivingDrive
                 ? 'Archiviazione su Drive...'
-                : 'Archivia Report su Google Drive'}
+                : `Archivia su Drive (${Math.max(2027, getReportYear(report))})`}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Indicatore Destinazione Archiviazione Anno Corrente e Sottocartelle Scansionate */}
+      {/* Indicatore Destinazione Archiviazione 2027 e Sottocartelle Scansionate */}
       <div className="mt-3.5 p-3 bg-slate-50 border border-slate-200 rounded-md flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-slate-800">
           <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-            📁 Destinazione: Sottocartella &quot;{getReportYear(report)}&quot;
+            📁 Destinazione: Sottocartella &quot;{Math.max(2027, getReportYear(report))}&quot;
           </span>
           <span className="text-slate-600">
-            Il report <strong>N. {formatReportNumber(report)}</strong> viene archiviato nella sottocartella <strong>{getReportYear(report)}</strong>.
+            Il report <strong>N. {formatReportNumber(report)}</strong> viene archiviato nella sottocartella <strong>{Math.max(2027, getReportYear(report))}</strong>.
           </span>
         </div>
 
@@ -517,50 +517,53 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
       )}
 
       {/* Explicit Confirmation Modal before uploading/modifying files in the shared Google Drive folder */}
-      {showConfirmUploadModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-300 rounded-lg max-w-md w-full p-5 shadow-xl">
-            <h3 className="text-base font-bold text-slate-900">
-              Conferma Archiviazione nella Sottocartella &quot;{getReportYear(report)}&quot;
-            </h3>
-            <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-              Stai per caricare e archiviare nella <strong>sottocartella {getReportYear(report)}</strong> della cartella di Google Drive (
-              <code className="font-mono-tabular text-slate-900">
-                {folderInfo?.name || folderId}
-              </code>
-              ) i seguenti file del servizio N. {formatReportNumber(report)} del{' '}
-              <strong>{formatDateIT(report.data)}</strong>:
-            </p>
-            <ul className="mt-2.5 space-y-1 text-xs font-mono-tabular bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-800">
-              <li>
-                1. {String(report.numeroReport ?? 36).padStart(2, '0')}_{getReportYear(report)}_Report_Servizio_MXP_{report.data || 'Aeroporto'}.pdf (PDF A4)
-              </li>
-              <li>
-                2. Report_Servizio_N{report.numeroReport ?? 36}_{getReportYear(report)}_CityAngels_{report.data || 'Aeroporto'}.json (Dati strutturati)
-              </li>
-            </ul>
-            <p className="text-[11px] text-emerald-800 font-medium mt-2 bg-emerald-50 p-2 rounded border border-emerald-200">
-              ✓ Continuità storica garantita: i file verranno posizionati nella cartella <strong>{getReportYear(report)}</strong> insieme agli altri report dell&apos;anno.
-            </p>
-            <div className="mt-5 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowConfirmUploadModal(false)}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer"
-              >
-                Annulla
-              </button>
-              <button
-                type="button"
-                onClick={executeConfirmedDriveArchive}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#c8102e] hover:bg-[#a50d26] rounded-md cursor-pointer"
-              >
-                Conferma e Archivia in {getReportYear(report)}
-              </button>
+      {showConfirmUploadModal && (() => {
+        const archiveFolderYear = String(Math.max(2027, getReportYear(report)));
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-300 rounded-lg max-w-md w-full p-5 shadow-xl">
+              <h3 className="text-base font-bold text-slate-900">
+                Conferma Archiviazione nella Sottocartella &quot;{archiveFolderYear}&quot;
+              </h3>
+              <p className="text-xs text-slate-600 mt-2 leading-relaxed">
+                Stai per caricare e archiviare nella <strong>sottocartella {archiveFolderYear}</strong> della cartella di Google Drive (
+                <code className="font-mono-tabular text-slate-900">
+                  {folderInfo?.name || folderId}
+                </code>
+                ) i seguenti file del servizio N. {formatReportNumber(report)} del{' '}
+                <strong>{formatDateIT(report.data)}</strong>:
+              </p>
+              <ul className="mt-2.5 space-y-1 text-xs font-mono-tabular bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-800">
+                <li>
+                  1. {String(report.numeroReport ?? 1).padStart(2, '0')}_{getReportYear(report)}_Report_Servizio_MXP_{report.data || 'Aeroporto'}.pdf (PDF A4)
+                </li>
+                <li>
+                  2. Report_Servizio_N{report.numeroReport ?? 1}_{archiveFolderYear}_CityAngels_{report.data || 'Aeroporto'}.json (Dati strutturati)
+                </li>
+              </ul>
+              <p className="text-[11px] text-emerald-800 font-medium mt-2 bg-emerald-50 p-2 rounded border border-emerald-200">
+                ✓ I file verranno salvati direttamente nella sottocartella <strong>{archiveFolderYear}</strong> già presente su Google Drive.
+              </p>
+              <div className="mt-5 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmUploadModal(false)}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="button"
+                  onClick={executeConfirmedDriveArchive}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#c8102e] hover:bg-[#a50d26] rounded-md cursor-pointer"
+                >
+                  Conferma e Archivia in {archiveFolderYear}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
