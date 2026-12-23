@@ -8,6 +8,7 @@ import {
 
 export interface ExtractedPdfReport {
   numeroReport: number;
+  annoReport?: number;
   data: string;
   totalePresenze: number;
   colloquiCount: number;
@@ -130,18 +131,20 @@ export function extractReportDataFromPdfBytes(
 ): ExtractedPdfReport {
   const fullText = extractDecompressedStreamsFromPdf(pdfBytes);
 
-  // 1. Estrazione Numero Report
+  // 1. Estrazione Numero Report e Anno opzionale (es. 1/2027)
   let numeroReport = 0;
+  let annoReport: number | undefined;
   const numRegexes = [
-    /REPORT DI SERVIZIO N[.°\s]*(\d+)/i,
-    /Verbale(?: di servizio)? N[.°\s]*(\d+)/i,
-    /Report N[.°\s]*(\d+)/i,
-    /N[.°\s]*(\d+)\s*[-_–]\s*Report/i,
+    /REPORT DI SERVIZIO N[.°\s]*(\d+)(?:\s*\/\s*(20\d{2}))?/i,
+    /Verbale(?: di servizio)? N[.°\s]*(\d+)(?:\s*\/\s*(20\d{2}))?/i,
+    /Report N[.°\s]*(\d+)(?:\s*\/\s*(20\d{2}))?/i,
+    /N[.°\s]*(\d+)(?:\s*\/\s*(20\d{2}))?\s*[-_–]\s*Report/i,
   ];
   for (const reg of numRegexes) {
     const m = fullText.match(reg);
     if (m && m[1]) {
       numeroReport = parseInt(m[1], 10);
+      if (m[2]) annoReport = parseInt(m[2], 10);
       break;
     }
   }
@@ -159,13 +162,13 @@ export function extractReportDataFromPdfBytes(
   // 2. Estrazione Data Servizio
   let dataIso = '';
 
-  // Controllo prioritario dal nome file se presente (es. 38_Report_Servizio_MXP_2026.10.22_...pdf)
+  // Controllo prioritario dal nome file se presente (es. 38_Report_Servizio_MXP_2026.10.22_...pdf o 01_2027_...)
   if (fallbackFileName) {
-    const fnIso = fallbackFileName.match(/\b(2025|2026)[.-](\d{2})[.-](\d{2})\b/);
+    const fnIso = fallbackFileName.match(/\b(20\d{2})[.-](\d{2})[.-](\d{2})\b/);
     if (fnIso) {
       dataIso = `${fnIso[1]}-${fnIso[2]}-${fnIso[3]}`;
     } else {
-      const fnIt = fallbackFileName.match(/\b(\d{1,2})[.-](\d{1,2})[.-](2025|2026)\b/);
+      const fnIt = fallbackFileName.match(/\b(\d{1,2})[.-](\d{1,2})[.-](20\d{2})\b/);
       if (fnIt) {
         dataIso = `${fnIt[3]}-${fnIt[2].padStart(2, '0')}-${fnIt[1].padStart(2, '0')}`;
       }
@@ -174,9 +177,9 @@ export function extractReportDataFromPdfBytes(
 
   // Se non trovato dal nome file, cerca nel testo:
   if (!dataIso) {
-    // Formato esteso italiano: GIOVEDÌ 22 OTTOBRE 2026 o 22 OTTOBRE 2026
+    // Formato esteso italiano: GIOVEDÌ 22 OTTOBRE 2026 o 05 GENNAIO 2027
     const itExtendedMatch = fullText.match(
-      /Data del servizio:?[^\n\r]*?(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\s+(2025|2026)/i
+      /Data del servizio:?[^\n\r]*?(\d{1,2})\s+([A-Za-zÀ-ÿ]+)\s+(20\d{2})/i
     );
     if (itExtendedMatch) {
       const day = itExtendedMatch[1].padStart(2, '0');
@@ -185,10 +188,10 @@ export function extractReportDataFromPdfBytes(
       const month = ITALIAN_MONTHS_MAP[monthName] || '10';
       dataIso = `${year}-${month}-${day}`;
     } else {
-      // Formati numerici: 2026-10-22 o 2026.10.22 o 22/10/2026
+      // Formati numerici: 2026-10-22 o 2027.01.05 o 05/01/2027
       const numDateMatch =
-        fullText.match(/\b(2025|2026)[.-](\d{2})[.-](\d{2})\b/) ||
-        fullText.match(/\b(\d{1,2})[./-](\d{1,2})[./-](2025|2026)\b/);
+        fullText.match(/\b(20\d{2})[.-](\d{2})[.-](\d{2})\b/) ||
+        fullText.match(/\b(\d{1,2})[./-](\d{1,2})[./-](20\d{2})\b/);
       if (numDateMatch) {
         if (numDateMatch[1].length === 4) {
           dataIso = `${numDateMatch[1]}-${numDateMatch[2]}-${numDateMatch[3]}`;
@@ -200,6 +203,15 @@ export function extractReportDataFromPdfBytes(
         }
       }
     }
+  }
+
+  if (!annoReport && dataIso) {
+    const yMatch = dataIso.match(/^(20\d{2})/);
+    if (yMatch) annoReport = parseInt(yMatch[1], 10);
+  }
+  if (!annoReport && fallbackFileName) {
+    const fnYMatch = fallbackFileName.match(/\b(20\d{2})\b/);
+    if (fnYMatch) annoReport = parseInt(fnYMatch[1], 10);
   }
 
   // Fallback date standard per i report noti
@@ -342,6 +354,7 @@ export function extractReportDataFromPdfBytes(
 
   return {
     numeroReport,
+    annoReport,
     data: dataIso,
     totalePresenze,
     colloquiCount,
@@ -365,10 +378,11 @@ export function buildServiceReportFromExtractedPdf(
   extracted: ExtractedPdfReport,
   fileName: string
 ): ServiceReportData {
-  const is2025 = extracted.data.startsWith('2025') || fileName.includes('2025');
-  const targetYear = is2025 ? '2025' : '2026';
+  const yearFromData = (extracted.data || '').match(/^(20\d{2})/)?.[1];
+  const yearFromFile = fileName.match(/\b(20\d{2})\b/)?.[1];
+  const targetYear = String(extracted.annoReport || yearFromData || yearFromFile || '2026');
 
-  const num = extracted.numeroReport || 38;
+  const num = extracted.numeroReport || (Number(targetYear) >= 2027 ? 1 : 38);
   const targetPresenze = extracted.totalePresenze > 0 ? extracted.totalePresenze : 40;
 
   // Costruisci rilevazioni coerenti con il numero esatto di presenze
@@ -421,9 +435,10 @@ export function buildServiceReportFromExtractedPdf(
 
   const res: ServiceReportData = {
     numeroReport: num,
+    annoReport: Number(targetYear),
     luogo: TESTO_FISSO_LUOGO,
     riferimentiCO: TESTO_FISSO_RIFERIMENTI_EMERGENZE,
-    data: extracted.data || (num === 38 ? '2026-10-22' : num === 39 ? '2026-10-29' : '2026-10-08'),
+    data: extracted.data || (Number(targetYear) >= 2027 ? `${targetYear}-01-01` : num === 38 ? '2026-10-22' : num === 39 ? '2026-10-29' : '2026-10-08'),
     oraInizio: extracted.oraInizio || '20:30',
     oraFine: extracted.oraFine || '01:30',
     orarioTestoLibero: 'turno serale/notturno',

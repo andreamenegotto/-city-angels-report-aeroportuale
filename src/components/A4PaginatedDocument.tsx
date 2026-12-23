@@ -12,6 +12,7 @@ import {
   TESTO_FISSO_RIFERIMENTI_EMERGENZE,
   alignSquadraToRosterOrder,
   formatDateExtendedIT,
+  formatReportNumber,
   indexToAlpha,
 } from '../types/report';
 import { extractTaggedSubjectsFromText } from '../utils/reportHistoryMemory';
@@ -129,7 +130,7 @@ export const A4PaginatedDocument: React.FC<A4PaginatedDocumentProps> = ({
               <tr className="border-b border-slate-900">
                 <td colSpan={3} className="py-2.5 px-3 text-center">
                   <span className="inline-block bg-slate-300/85 px-3 py-1 text-sm font-bold tracking-wide text-slate-900 uppercase">
-                    REPORT DI SERVIZIO n. {report.numeroReport ?? 36}
+                    REPORT DI SERVIZIO n. {formatReportNumber(report)}
                   </span>
                 </td>
               </tr>

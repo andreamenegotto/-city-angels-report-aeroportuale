@@ -154,6 +154,7 @@ export interface ServiceTimeSlot {
 
 export interface ServiceReportData {
   numeroReport: number;
+  annoReport?: number;
   luogo: string;
   riferimentiCO: string;
   data: string;
@@ -578,3 +579,79 @@ export function createInitialCleanReport(numeroReport = 37): ServiceReportData {
 
 export const SAMPLE_REPORT_DATA: ServiceReportData = createInitialCleanReport(37);
 export const EMPTY_REPORT_DATA: ServiceReportData = createInitialCleanReport(37);
+
+/**
+ * Restituisce l'anno operativo di default: 2027 a partire dal 1 Gennaio 2027, altrimenti l'anno corrente (>= 2026).
+ */
+export function getDefaultActiveReportYear(now: Date = new Date()): number {
+  const y = now.getFullYear();
+  return y >= 2026 ? y : 2026;
+}
+
+/**
+ * Estrae l'anno (2020-2099) da un report considerando nell'ordine:
+ * 1) campo esplicito `annoReport`
+ * 2) anno presente in `report.data` (es. 2027-01-05 o 05/01/2027)
+ * 3) anno presente in `fileName` o `id`
+ * 4) fallback a 2026 (per retrocompatibilità coi report storici 2026) o anno specificato
+ */
+export function getReportYear(
+  report?: Partial<ServiceReportData> | null,
+  fallbackFileName?: string,
+  fallbackId?: string,
+  defaultYear = 2026
+): number {
+  const explicitYear = Number(report?.annoReport);
+  if (Number.isFinite(explicitYear) && explicitYear >= 2020 && explicitYear <= 2099) {
+    return Math.trunc(explicitYear);
+  }
+
+  const dataStr = String(report?.data || '').trim();
+  const dataMatch = dataStr.match(/\b(20\d{2})\b/);
+  if (dataMatch) {
+    return parseInt(dataMatch[1], 10);
+  }
+
+  const fnMatch = String(fallbackFileName || '').match(/\b(20\d{2})\b/);
+  if (fnMatch) {
+    return parseInt(fnMatch[1], 10);
+  }
+
+  const idMatch = String(fallbackId || '').match(/\b(20\d{2})\b/);
+  if (idMatch) {
+    return parseInt(idMatch[1], 10);
+  }
+
+  return defaultYear;
+}
+
+/**
+ * Formatta il numero del report nel formato annuale "N/YYYY" (es. "1/2027", "36/2026").
+ */
+export function formatReportNumber(
+  report?: Partial<ServiceReportData> | null,
+  fallbackFileName?: string,
+  fallbackId?: string
+): string {
+  const num = Number(report?.numeroReport);
+  const safeNum = Number.isFinite(num) && num > 0 ? Math.trunc(num) : (report?.numeroReport ?? '—');
+  const year = getReportYear(report, fallbackFileName, fallbackId);
+  return `${safeNum}/${year}`;
+}
+
+/**
+ * Confronta cronologicamente due report considerando prima l'anno e poi il numero progressivo.
+ * Esempio: 1/2027 è maggiore di 42/2026 (restituisce > 0).
+ */
+export function compareReportVersion(
+  a?: Partial<ServiceReportData> | null,
+  b?: Partial<ServiceReportData> | null
+): number {
+  const yearA = getReportYear(a);
+  const yearB = getReportYear(b);
+  if (yearA !== yearB) return yearA - yearB;
+  const numA = Number(a?.numeroReport) || 0;
+  const numB = Number(b?.numeroReport) || 0;
+  return numA - numB;
+}
+

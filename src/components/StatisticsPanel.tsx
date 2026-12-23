@@ -25,7 +25,7 @@ import {
   getReportNormalizedKey,
   getSaracinoAffiancamentoForReport,
 } from '../utils/reportHistoryMemory';
-import { ServiceReportData, formatDateIT } from '../types/report';
+import { ServiceReportData, formatDateIT, getReportYear } from '../types/report';
 import { parseUploadedReportFile } from '../utils/pdfArchiveParser';
 
 interface StatisticsPanelProps {
@@ -93,8 +93,7 @@ export const StatisticsPanel: React.FC<StatisticsPanelProps> = ({
       const parsed = await parseUploadedReportFile(file);
       const rep = parsed.report;
       const repNum = rep.numeroReport || 0;
-      const is2025 = (rep.data || '').startsWith('2025') || file.name.includes('2025');
-      const targetYear = is2025 ? '2025' : '2026';
+      const targetYear = String(getReportYear(rep, file.name));
       const targetKey = `${targetYear}-${repNum}`;
 
       // Trova l'entry corrispondente nello storico
@@ -256,8 +255,7 @@ export const StatisticsPanel: React.FC<StatisticsPanelProps> = ({
     historyReports.forEach((item) => {
       const rep = item.report;
       const num = Number(rep.numeroReport) || 0;
-      const is2025 = (rep.data || '').startsWith('2025') || (item.fileName || '').includes('2025');
-      const year = is2025 ? '2025' : '2026';
+      const year = String(getReportYear(rep, item.fileName, item.id));
       const key = `${year}-${num}`;
 
       // Calcola presenze certificate
@@ -305,8 +303,7 @@ export const StatisticsPanel: React.FC<StatisticsPanelProps> = ({
     // 2. Se il report correntemente aperto nell'editor corrisponde a uno dei report archiviati (stesso anno e stesso numero), aggiorna in tempo reale la riga solo se ha dati validi
     if (currentReport && currentReport.numeroReport && currentReport.data) {
       const curNum = Number(currentReport.numeroReport);
-      const isCur2025 = (currentReport.data || '').startsWith('2025');
-      const curYear = isCur2025 ? '2025' : '2026';
+      const curYear = String(getReportYear(currentReport));
       for (const [k, v] of map.entries()) {
         if (v.numeroReport === curNum && v.year === curYear) {
           const curPresenze = Number.isFinite((currentReport as any).totalePresenzeOverride)
@@ -337,7 +334,7 @@ export const StatisticsPanel: React.FC<StatisticsPanelProps> = ({
       }
     }
 
-    // Ordina cronologicamente: prima 2025 poi 2026, e per numero report crescente
+    // Ordina cronologicamente per anno (2025, 2026, 2027...) e poi per numero report crescente
     return Array.from(map.values()).sort((a, b) => {
       if (a.year !== b.year) return a.year.localeCompare(b.year);
       return a.numeroReport - b.numeroReport;
@@ -711,11 +708,15 @@ export const StatisticsPanel: React.FC<StatisticsPanelProps> = ({
                   >
                     <td className="p-2.5 text-left font-bold text-slate-900 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-sm">N. {row.numeroReport}</span>
+                        <span className="font-mono text-sm">
+                          N. {row.numeroReport}/{row.year}
+                        </span>
                         <span
                           className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                             row.year === '2025'
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : Number(row.year) >= 2027
+                              ? 'bg-red-50 text-red-800 border-red-300'
                               : 'bg-blue-50 text-blue-800 border-blue-300'
                           }`}
                         >

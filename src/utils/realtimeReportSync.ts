@@ -1,6 +1,6 @@
 import { doc, onSnapshot, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
-import { BarrierEntry, PhotoAttachment, RilevazioneItem, ServiceReportData } from '../types/report';
+import { BarrierEntry, PhotoAttachment, RilevazioneItem, ServiceReportData, compareReportVersion, getReportYear } from '../types/report';
 
 export interface CloudDraftMetadata {
   report: ServiceReportData;
@@ -252,20 +252,20 @@ export function safeMergeReport(
   if (!incoming) return current;
   if (!current) return normalizeReportOrari(incoming);
 
-  const currentNum = Number(current.numeroReport) || 0;
-  const incomingNum = Number(incoming.numeroReport) || 0;
+  const versionDiff = compareReportVersion(incoming, current);
 
-  // CASO 1: Numero di report differente (creazione nuovo turno/report successivo)
-  if (incomingNum !== currentNum) {
-    if (incomingNum > currentNum) {
+  // CASO 1: Anno o numero di report differente (es. passaggio da 42/2026 al nuovo 1/2027)
+  if (versionDiff !== 0) {
+    if (versionDiff > 0) {
       return normalizeReportOrari(incoming);
     } else {
       return normalizeReportOrari(current);
     }
   }
 
-  // CASO 2: Stesso numero di report (modifica collaborativa in tempo reale)
+  // CASO 2: Stesso anno e stesso numero di report (modifica collaborativa in tempo reale)
   const merged: ServiceReportData = JSON.parse(JSON.stringify(incoming));
+  merged.annoReport = current.annoReport ?? incoming.annoReport ?? getReportYear(current);
 
   // Protezione orari di servizio
   const currentHasOrari = Boolean(

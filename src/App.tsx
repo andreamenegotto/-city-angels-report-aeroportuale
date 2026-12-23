@@ -35,7 +35,6 @@ import {
   Settings,
   Share2,
   Smartphone,
-  Sparkles,
   Star,
   Trash2,
   Upload,
@@ -74,7 +73,11 @@ import {
   TESTO_FISSO_RIFERIMENTI_EMERGENZE,
   TeamMember,
   alignSquadraToRosterOrder,
+  compareReportVersion,
   formatDateIT,
+  formatReportNumber,
+  getDefaultActiveReportYear,
+  getReportYear,
   indexToAlpha,
 } from './types/report';
 import { CityAngelsLogo } from './components/CityAngelsLogo';
@@ -84,7 +87,6 @@ import { SearchableLocationInput } from './components/SearchableLocationInput';
 import { SearchableUserPicker } from './components/SearchableUserPicker';
 import { CompilationQuickSearchToolbar } from './components/CompilationQuickSearchToolbar';
 import { GoogleDriveArchivePanel } from './components/GoogleDriveArchivePanel';
-import { GeminiReportsQueryPanel } from './components/GeminiReportsQueryPanel';
 import { StatisticsPanel } from './components/StatisticsPanel';
 import {
   DriveFileMetadata,
@@ -154,7 +156,7 @@ import {
 import { USER_REGISTRY, KNOWN_LOCATIONS, formatUserRegistryName } from './utils/userRegistryData';
 import { UserRegistryPanel } from './components/UserRegistryPanel';
 
-type ActiveTab = 'form' | 'preview' | 'gemini' | 'registry' | 'drive' | 'stats' | 'corporate' | 'history';
+type ActiveTab = 'form' | 'preview' | 'registry' | 'drive' | 'stats' | 'corporate' | 'history';
 
 const STORAGE_KEY_REPORT = 'city_angels_airport_report_v6';
 const STORAGE_KEY_CORP = 'city_angels_corporate_config_v3';
@@ -719,14 +721,15 @@ export default function App() {
 
   // Filtri, ricerca e modale di cancellazione dello Storico Completo dei Report
   const [historySearch, setHistorySearch] = useState<string>('');
-  const [historyYearFilter, setHistoryYearFilter] = useState<'ALL' | '2026' | '2025'>('ALL');
+  const [historyYearFilter, setHistoryYearFilter] = useState<'ALL' | '2027' | '2026' | '2025'>('ALL');
   const [reportToDelete, setReportToDelete] = useState<HistoricalReportEntry | null>(null);
   const [deleteFromDriveChecked, setDeleteFromDriveChecked] = useState<boolean>(true);
   const [isDeletingReport, setIsDeletingReport] = useState<boolean>(false);
 
-  // Modale per avvio Nuovo Report pulito da zero con numero progressivo automatico
+  // Modale per avvio Nuovo Report pulito da zero con numero progressivo annuale automatico
   const [isNewReportModalOpen, setIsNewReportModalOpen] = useState<boolean>(false);
   const [newReportTargetNumber, setNewReportTargetNumber] = useState<number>(36);
+  const [newReportTargetYear, setNewReportTargetYear] = useState<number>(() => getDefaultActiveReportYear());
   const [autoArchiveCurrentBeforeReset, setAutoArchiveCurrentBeforeReset] = useState<boolean>(true);
 
   // Rubrica persistente di nuovi nominativi/soggetti
@@ -1396,14 +1399,13 @@ export default function App() {
 
       const currentRep = currentReportRef.current;
       const incomingRep = remoteData.report;
-      const currentNum = Number(currentRep?.numeroReport) || 0;
-      const incomingNum = Number(incomingRep?.numeroReport) || 0;
+      const versionDiff = compareReportVersion(incomingRep, currentRep);
 
       // Ignora aggiornamenti obsoleti SOLO se provengono dalla cache locale/iniziale;
       // gli aggiornamenti live dal server (fromCache === false) devono sempre essere valutati per evitare blocchi da clock skew tra PC e smartphone.
       if (
         remoteData.fromCache !== false &&
-        incomingNum === currentNum &&
+        versionDiff === 0 &&
         remoteData.updatedAt &&
         lastRemoteTimestampRef.current &&
         remoteData.updatedAt < lastRemoteTimestampRef.current
@@ -1411,21 +1413,21 @@ export default function App() {
         return;
       }
 
-      // Se il report remoto ha un numero superiore (es. PC ha creato Report 38 pulito):
+      // Se il report remoto ha anno/numero superiore (es. passaggio da 42/2026 al nuovo 1/2027):
       // Adotta il nuovo report e resetta lo stato di editing locale per non reinviare i dati del turno precedente
       let mergedReport: ServiceReportData;
-      if (incomingNum > currentNum) {
+      if (versionDiff > 0) {
         mergedReport = normalizeReportOrari(incomingRep);
         hasUserEditedDraftRef.current = false;
-      } else if (incomingNum < currentNum) {
-        // Il nostro dispositivo è già su un numero di report più avanzato, non retrocedere
+      } else if (versionDiff < 0) {
+        // Il nostro dispositivo è già su un anno/numero di report più avanzato, non retrocedere
         return;
       } else if (wasAlreadyHydrated && !hasUserEditedDraftRef.current && remoteData.fromCache === false) {
         // Dispositivo in sola lettura / appena allineato senza modifiche locali in corso:
         // adotta fedelmente lo stato sul cloud (incluse aggiunte e rimozioni di targhe fatte da smartphone/PC)
         mergedReport = normalizeReportOrari(incomingRep);
       } else {
-        // Stesso numero di report: unione collaborativa protetta senza mai cancellare testo o rilevazioni
+        // Stesso anno e numero di report: unione collaborativa protetta senza mai cancellare testo o rilevazioni
         mergedReport = safeMergeReport(currentRep, incomingRep);
       }
 
@@ -1663,6 +1665,12 @@ export default function App() {
     hasUserEditedDraftRef.current = true;
     setReport((prev) => {
       const updated = { ...prev, [key]: value };
+      if (key === 'data' && typeof value === 'string') {
+        const yMatch = value.match(/^(20\d{2})-/);
+        if (yMatch) {
+          updated.annoReport = parseInt(yMatch[1], 10);
+        }
+      }
       if (key === 'oraInizio' || key === 'oraFine') {
         return normalizeReportOrari(updated);
       }
@@ -2988,9 +2996,11 @@ export default function App() {
     }
   };
 
-  // Calcolo dinamico del prossimo numero progressivo in base a tutto lo storico archiviato
-  const getNextProgressiveReportNumber = (): number => {
+  // Calcolo dinamico del massimo numero archiviato per un singolo anno
+  const getMaxArchivedReportNumberForYear = (targetYear: number): number => {
+    const yearStr = String(targetYear);
     const archivedNums: number[] = (historyReports || [])
+      .filter((entry) => getReportNormalizedKey(entry).startsWith(`${yearStr}-`))
       .map((entry) => {
         const n = Number(entry.report?.numeroReport);
         if (Number.isFinite(n) && n > 0) return n;
@@ -2998,12 +3008,27 @@ export default function App() {
         return match ? parseInt(match[1], 10) : 0;
       })
       .filter((n) => Number.isFinite(n) && n > 0);
+    return archivedNums.length > 0 ? Math.max(...archivedNums) : 0;
+  };
 
-    const maxArchived = archivedNums.length > 0 ? Math.max(...archivedNums) : 36;
-    const currentNum = Number(report.numeroReport) || 0;
+  // Calcolo dinamico del prossimo numero progressivo suddiviso per anno (dal 2027 riparte da 1/2027)
+  const getNextProgressiveReportNumber = (targetYear?: number): number => {
+    const year =
+      targetYear ??
+      (() => {
+        const curYear = getReportYear(report);
+        const nowYear = getDefaultActiveReportYear();
+        return Math.max(curYear, nowYear);
+      })();
+
+    const maxArchived = getMaxArchivedReportNumberForYear(year);
+    const currentYear = getReportYear(report);
+    const currentNum = currentYear === year ? (Number(report.numeroReport) || 0) : 0;
 
     const baseMax = Math.max(maxArchived, currentNum);
-    return baseMax > 0 ? baseMax + 1 : 37;
+    if (baseMax > 0) return baseMax + 1;
+    // Se per l'anno (es. 2027) non ci sono ancora report, riparte da 1 (1/2027)
+    return year >= 2027 ? 1 : 37;
   };
 
   // Verifica se il report corrente è già archiviato e se è identico o presenta modifiche
@@ -3044,8 +3069,8 @@ export default function App() {
     setActiveTab('form');
     showNotice(
       !archiveStatus.isIdentical
-        ? `Bozza attiva (Report N. ${curNum || '—'}) salvata automaticamente nello storico. Caricato il Report N. ${targetNum || '—'} nell'editor.`
-        : `Dati del Report N. ${targetNum || '—'} del ${formatDateIT(targetReport.data)} caricati nell'editor.`
+        ? `Bozza attiva (Report N. ${formatReportNumber(report)}) salvata automaticamente nello storico. Caricato il Report N. ${formatReportNumber(targetReport)} nell'editor.`
+        : `Dati del Report N. ${formatReportNumber(targetReport)} del ${formatDateIT(targetReport.data)} caricati nell'editor.`
     );
   };
 
@@ -3056,8 +3081,7 @@ export default function App() {
       const parsed = await parseUploadedReportFile(file);
       const rep = parsed.report;
       const repNum = rep.numeroReport || 0;
-      const is2025 = (rep.data || '').startsWith('2025') || file.name.includes('2025');
-      const targetYear = is2025 ? '2025' : '2026';
+      const targetYear = String(getReportYear(rep, file.name));
       const targetKey = `${targetYear}-${repNum}`;
 
       const existing = historyReports.find((h) => getReportNormalizedKey(h) === targetKey);
@@ -3082,7 +3106,7 @@ export default function App() {
       const userLabel = resolveAuthorName(report, driveUser, roster, activeOperator);
       await pushSharedArchiveToCloud(merged, userLabel);
       showNotice(
-        `✅ Report N. ${repNum} (${formatDateIT(rep.data)}) importato e certificato! Presenze totali lette: ${parsed.extractedPresenze}. Sincronizzato sul Cloud!`
+        `✅ Report N. ${repNum}/${targetYear} (${formatDateIT(rep.data)}) importato e certificato! Presenze totali lette: ${parsed.extractedPresenze}. Sincronizzato sul Cloud!`
       );
     } catch (err: any) {
       showNotice(`Errore caricamento file report: ${err?.message || 'formato non valido'}`);
@@ -3090,7 +3114,9 @@ export default function App() {
   };
 
   const handleOpenNewReportModal = () => {
-    const nextNum = getNextProgressiveReportNumber();
+    const defaultYear = Math.max(getReportYear(report), getDefaultActiveReportYear());
+    const nextNum = getNextProgressiveReportNumber(defaultYear);
+    setNewReportTargetYear(defaultYear);
     setNewReportTargetNumber(nextNum);
     const archiveStatus = isCurrentReportArchivedInHistory(report);
     // Se è già archiviato ed identico nello storico locale, non serve archiviare di nuovo;
@@ -3112,10 +3138,12 @@ export default function App() {
       }
     }
 
-    const nextNum = Math.max(1, Number(newReportTargetNumber) || getNextProgressiveReportNumber());
+    const targetYear = Math.max(2025, Number(newReportTargetYear) || getDefaultActiveReportYear());
+    const nextNum = Math.max(1, Number(newReportTargetNumber) || getNextProgressiveReportNumber(targetYear));
 
     const cleanReport: ServiceReportData = {
       numeroReport: nextNum,
+      annoReport: targetYear,
       luogo: TESTO_FISSO_LUOGO,
       riferimentiCO: TESTO_FISSO_RIFERIMENTI_EMERGENZE,
       data: '',
@@ -3204,7 +3232,7 @@ export default function App() {
     setActiveTab('form');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showNotice(
-      `Nuovo Report N. ${nextNum} pronto! Tutti i campi sono stati azzerati per iniziare una nuova compilazione.`
+      `Nuovo Report N. ${nextNum}/${targetYear} pronto! Tutti i campi sono stati azzerati per iniziare una nuova compilazione.`
     );
   };
 
@@ -3265,7 +3293,7 @@ export default function App() {
         return updated;
       });
 
-      showNotice(`Report N. ${repNum || '—'} del ${formatDateIT(repDate)} eliminato dallo storico${driveDetails}.`);
+      showNotice(`Report N. ${formatReportNumber(reportToDelete.report, reportToDelete.fileName, reportToDelete.id)} del ${formatDateIT(repDate)} eliminato dallo storico${driveDetails}.`);
       setReportToDelete(null);
     } catch (err: any) {
       showNotice(`Errore durante l'eliminazione: ${err?.message || err}`);
@@ -3276,8 +3304,7 @@ export default function App() {
 
   const handleDownloadDriveOriginalFile = async (entry: HistoricalReportEntry) => {
     const repNum = Number(entry.report?.numeroReport) || 0;
-    const is2025 = (entry.report?.data || '').startsWith('2025') || (entry.fileName || '').includes('2025');
-    const targetYear = is2025 ? '2025' : '2026';
+    const targetYear = String(getReportYear(entry.report, entry.fileName, entry.id));
 
     let driveFileId =
       entry.driveFileId ||
@@ -3288,7 +3315,7 @@ export default function App() {
       const match = driveFilesList.find((f) => {
         const fn = f.name.toLowerCase();
         const fp = (f.folderPath || '').toLowerCase();
-        const fYear = fp.includes('2025') || fn.includes('2025') ? '2025' : '2026';
+        const fYear = fp.match(/\b(20\d{2})\b/)?.[1] || fn.match(/\b(20\d{2})\b/)?.[1] || '2026';
         if (fYear !== targetYear) return false;
         const numMatch =
           fn.match(/(?:report|servizio|turno|verbale|n|num|n°|no)[._\s-]*(\d+)/i) ||
@@ -3396,14 +3423,19 @@ export default function App() {
       const rep = entry.report;
       const key = getReportNormalizedKey(entry);
       const is2025 = key.startsWith('2025');
-      const is2026 = key.startsWith('2026') || !is2025;
+      const is2027Plus = (() => {
+        const m = key.match(/^(\d{4})-/);
+        return m ? parseInt(m[1], 10) >= 2027 : false;
+      })();
+      const is2026 = !is2025 && !is2027Plus;
 
+      if (historyYearFilter === '2027' && !is2027Plus) return false;
       if (historyYearFilter === '2026' && !is2026) return false;
       if (historyYearFilter === '2025' && !is2025) return false;
 
       if (!historySearch.trim()) return true;
       const query = historySearch.toLowerCase().trim();
-      const repNumStr = String(rep.numeroReport ?? '');
+      const repNumStr = formatReportNumber(rep, entry.fileName, entry.id).toLowerCase();
       const dateStr = rep.data || '';
       const dateItStr = formatDateIT(rep.data).toLowerCase();
       const capoStr = (rep.caposervizio || '').toLowerCase();
@@ -3429,14 +3461,18 @@ export default function App() {
   }, [historyReports, historyYearFilter, historySearch]);
 
   const historyCounts = useMemo(() => {
+    let count2027 = 0;
     let count2026 = 0;
     let count2025 = 0;
     historyReports.forEach((entry) => {
       const key = getReportNormalizedKey(entry);
-      if (key.startsWith('2025')) count2025++;
+      const yMatch = key.match(/^(\d{4})-/);
+      const y = yMatch ? parseInt(yMatch[1], 10) : 2026;
+      if (y === 2025) count2025++;
+      else if (y >= 2027) count2027++;
       else count2026++;
     });
-    return { all: historyReports.length, y2026: count2026, y2025: count2025 };
+    return { all: historyReports.length, y2027: count2027, y2026: count2026, y2025: count2025 };
   }, [historyReports]);
 
   const assoc = corporate.associazione || DEFAULT_ASSOCIAZIONE_CONFIG;
@@ -3504,18 +3540,6 @@ export default function App() {
             }`}
           >
             Anteprima A4 ({pageCount} pag.)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('gemini')}
-            className={`py-1 transition-colors border-b-2 cursor-pointer flex items-center gap-1.5 ${
-              activeTab === 'gemini'
-                ? 'border-[#df0a14] text-white'
-                : 'border-transparent text-slate-300 hover:text-white'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-            <span>Interroga con Gemini</span>
           </button>
           <button
             type="button"
@@ -3732,16 +3756,6 @@ export default function App() {
         >
           <FolderSync className="w-3.5 h-3.5 text-blue-600" />
           <span>Storico Report ({historyReports.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('gemini')}
-          className={`px-3 py-1.5 rounded whitespace-nowrap flex items-center gap-1 ${
-            activeTab === 'gemini' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-          }`}
-        >
-          <Sparkles className="w-3 h-3 text-blue-400" />
-          <span>Gemini AI</span>
         </button>
         <button
           type="button"
@@ -3990,9 +4004,9 @@ export default function App() {
                 1. Dati Generali del Report
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                {/* Numero report con input numerico e pulsante nuovo report */}
-                <div className="md:col-span-4">
-                  <div className="flex items-center justify-between mb-1">
+                {/* Numero report annuale (es. 1/2027) con campi liberi e pulsante nuovo report */}
+                <div className="md:col-span-5">
+                  <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
                     <label className="block text-xs font-bold text-slate-700">
                       REPORT DI SERVIZIO n.
                     </label>
@@ -4000,25 +4014,51 @@ export default function App() {
                       type="button"
                       onClick={handleOpenNewReportModal}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
-                      title="Azzera campi e crea nuovo report da zero con progressivo calcolato"
+                      title="Azzera campi e crea nuovo report da zero con progressivo annuale"
                     >
                       <FilePlus2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Nuovo da zero (N. {getNextProgressiveReportNumber()})</span>
+                      <span>
+                        Nuovo da zero ({getNextProgressiveReportNumber()}/{Math.max(getReportYear(report), getDefaultActiveReportYear())})
+                      </span>
                     </button>
                   </div>
-                  <input
-                    type="number"
-                    min={1}
-                    value={report.numeroReport ?? 36}
-                    onChange={(e) =>
-                      updateField('numeroReport', parseInt(e.target.value, 10) || 36)
-                    }
-                    className="w-full h-10 px-3 text-sm font-bold bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-slate-900"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      value={report.numeroReport ?? 1}
+                      onChange={(e) =>
+                        updateField('numeroReport', Math.max(1, parseInt(e.target.value, 10) || 1))
+                      }
+                      aria-label="Numero progressivo report"
+                      className="w-24 h-10 px-3 text-sm font-bold font-mono text-center bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-slate-900"
+                    />
+                    <span className="text-slate-500 font-black text-lg select-none">/</span>
+                    <input
+                      type="number"
+                      min={2025}
+                      max={2099}
+                      value={getReportYear(report)}
+                      onChange={(e) => {
+                        const y = parseInt(e.target.value, 10);
+                        if (Number.isFinite(y) && y >= 2020 && y <= 2099) {
+                          updateField('annoReport', y);
+                        }
+                      }}
+                      aria-label="Anno del report"
+                      className="w-24 h-10 px-2.5 text-sm font-bold font-mono text-center bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-slate-900"
+                    />
+                    <span
+                      className="ml-auto px-2 py-1 text-xs font-mono font-bold bg-slate-100 text-slate-800 border border-slate-300 rounded whitespace-nowrap"
+                      title="Formato ufficiale stampato nel report"
+                    >
+                      {formatReportNumber(report)}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Luogo fisso */}
-                <div className="md:col-span-8">
+                <div className="md:col-span-7">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Luogo (Testo Fisso)
                   </label>
@@ -5528,28 +5568,6 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: INTERROGAZIONE CON GEMINI AI */}
-        {activeTab === 'gemini' && (
-          <div className="no-print">
-            <GeminiReportsQueryPanel
-              historyReports={historyReports}
-              currentReport={report}
-              driveFiles={driveFilesList}
-              isDriveConnected={isDriveLoggedIn || driveFilesList.length > 0}
-              onDriveFilesUpdated={(files) => {
-                setDriveFilesList(files);
-              }}
-              onAddSubjectToDirectory={(name) => {
-                if (name && !customSubjects.includes(name)) {
-                  setCustomSubjects((prev) => [...prev, name]);
-                  showNotice(`Soggetto "${name}" aggiunto alla rubrica!`);
-                }
-              }}
-              onNotice={showNotice}
-            />
-          </div>
-        )}
-
         {/* TAB 3.5: REGISTRO UTENTI E LUOGHI DI INDIVIDUAZIONE */}
         {activeTab === 'registry' && (
           <div className="no-print">
@@ -5617,7 +5635,7 @@ export default function App() {
                     </span>
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Consulta la tabella dettagliata di tutti i report (2025 e 2026). Da lì puoi ricaricare ogni servizio nell&apos;editor, visualizzarne i dettagli o <strong>eliminarlo cancellando anche i file corrispondenti (PDF e JSON) da Google Drive</strong>.
+                    Consulta la tabella dettagliata di tutti i report (2025, 2026 e 2027). Da lì puoi ricaricare ogni servizio nell&apos;editor, visualizzarne i dettagli o <strong>eliminarlo cancellando anche i file corrispondenti (PDF e JSON) da Google Drive</strong>.
                   </p>
                 </div>
               </div>
@@ -5639,7 +5657,6 @@ export default function App() {
             <StatisticsPanel
               historyReports={historyReports}
               currentReport={report}
-              onAskGeminiStats={() => setActiveTab('gemini')}
               onUpdateHistoryReport={(updatedEntry) => {
                 setHistoryReports((prev) => {
                   const merged = mergeReportEntries(prev, [updatedEntry]);
@@ -5652,7 +5669,11 @@ export default function App() {
                   pushSharedArchiveToCloud(merged, userLabel).catch(() => {});
                   return merged;
                 });
-                if (report && Number(report.numeroReport) === Number(updatedEntry.report?.numeroReport)) {
+                if (
+                  report &&
+                  Number(report.numeroReport) === Number(updatedEntry.report?.numeroReport) &&
+                  getReportYear(report) === getReportYear(updatedEntry.report, updatedEntry.fileName, updatedEntry.id)
+                ) {
                   setReport(JSON.parse(JSON.stringify(updatedEntry.report)));
                   currentReportRef.current = updatedEntry.report;
                   try {
@@ -6559,7 +6580,7 @@ export default function App() {
               </div>
 
               {/* Filtri Anno */}
-              <div className="flex items-center gap-1.5 shrink-0 text-xs font-semibold">
+              <div className="flex items-center gap-1.5 shrink-0 text-xs font-semibold flex-wrap">
                 <span className="text-slate-500 mr-1 text-[11px] hidden sm:inline">Filtra Anno:</span>
                 <button
                   type="button"
@@ -6571,6 +6592,17 @@ export default function App() {
                   }`}
                 >
                   Tutti ({historyCounts.all})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryYearFilter('2027')}
+                  className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                    historyYearFilter === '2027'
+                      ? 'bg-red-700 text-white shadow-xs'
+                      : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  Anno 2027 ({historyCounts.y2027})
                 </button>
                 <button
                   type="button"
@@ -6670,9 +6702,12 @@ export default function App() {
                       const rep = entry.report;
                       const repNum = Number(rep.numeroReport) || 0;
                       const affiancamento = getSaracinoAffiancamentoForReport(rep);
-                      const is2025 = (rep.data || '').startsWith('2025') || (entry.fileName || '').includes('2025');
-                      const yearBadge = is2025 ? '2025' : '2026';
-                      const isHistoricalUpTo36 = is2025 || repNum <= 36;
+                      const repYearNum = getReportYear(rep, entry.fileName, entry.id);
+                      const is2025 = repYearNum === 2025;
+                      const is2027Plus = repYearNum >= 2027;
+                      const yearBadge = String(repYearNum);
+                      // I report dal 2027 in poi (es. 1/2027) NON sono report storici Drive-only anche se repNum <= 36
+                      const isHistoricalUpTo36 = is2025 || (repYearNum === 2026 && repNum <= 36);
                       const sumRil = (rep.rilevazioni || []).reduce(
                         (sum, r) => sum + (Number(r.numeroUtenti) || 0),
                         0
@@ -6689,12 +6724,14 @@ export default function App() {
                           <td className="p-2.5 font-bold whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono text-slate-900 text-sm">
-                                N. {rep.numeroReport ?? '—'}
+                                N. {formatReportNumber(rep, entry.fileName, entry.id)}
                               </span>
                               <span
                                 className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                                   is2025
                                     ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                    : is2027Plus
+                                    ? 'bg-red-50 text-red-800 border-red-300'
                                     : 'bg-blue-50 text-blue-800 border-blue-300'
                                 }`}
                               >
@@ -6845,7 +6882,7 @@ export default function App() {
               </div>
               <div className="flex-1">
                 <h3 className="text-base font-bold text-slate-900">
-                  Conferma Eliminazione Report N. {reportToDelete.report.numeroReport ?? '—'}
+                  Conferma Eliminazione Report N. {formatReportNumber(reportToDelete.report, reportToDelete.fileName, reportToDelete.id)}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Servizio del <strong>{formatDateIT(reportToDelete.report.data)}</strong>
@@ -6883,7 +6920,7 @@ export default function App() {
                       Elimina anche i file da Google Drive (PDF e JSON)
                     </span>
                     <p className="text-[11px] text-red-800 mt-0.5 leading-relaxed">
-                      Se attivo, l&apos;applicazione cercherà ed eliminerà contestualmente dalla cartella condivisa di <strong>Google Drive</strong> (sottocartelle 2025/2026) tutti i file associati a questo turno (PDF A4 e dati strutturati JSON).
+                      Se attivo, l&apos;applicazione cercherà ed eliminerà contestualmente dalla cartella condivisa di <strong>Google Drive</strong> (solo nella sottocartella dell&apos;anno corrispondente) tutti i file associati a questo turno (PDF A4 e dati strutturati JSON).
                     </p>
                   </div>
                 </label>
@@ -6964,37 +7001,79 @@ export default function App() {
             </div>
 
             <div className="mt-4 space-y-4 text-xs text-slate-700">
-              {/* Box Progressivo */}
-              <div className="bg-emerald-50/80 border border-emerald-200 rounded-lg p-3.5 space-y-2">
-                <label className="block text-xs font-bold text-emerald-950">
-                  Numero progressivo assegnato (calcolato dall'archiviazione):
-                </label>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-slate-600 uppercase font-mono">
-                      Report N.
-                    </span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={newReportTargetNumber}
-                      onChange={(e) =>
-                        setNewReportTargetNumber(
-                          Math.max(1, parseInt(e.target.value, 10) || 1)
-                        )
-                      }
-                      className="w-24 h-9 px-3 text-base font-black text-slate-950 bg-white border border-emerald-400 rounded-md focus:ring-2 focus:ring-emerald-600 text-center font-mono shadow-2xs"
-                    />
+              {/* Box Progressivo Annuale */}
+              <div className="bg-emerald-50/80 border border-emerald-200 rounded-lg p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="block text-xs font-bold text-emerald-950">
+                    Numero progressivo annuale (es. 1/2027):
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewReportTargetYear(2026);
+                        setNewReportTargetNumber(getNextProgressiveReportNumber(2026));
+                      }}
+                      className={`px-2 py-0.5 text-[11px] font-bold rounded border cursor-pointer transition-colors ${
+                        newReportTargetYear === 2026
+                          ? 'bg-blue-800 text-white border-blue-800'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      2026
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewReportTargetYear(2027);
+                        setNewReportTargetNumber(getNextProgressiveReportNumber(2027));
+                      }}
+                      className={`px-2 py-0.5 text-[11px] font-bold rounded border cursor-pointer transition-colors ${
+                        newReportTargetYear === 2027
+                          ? 'bg-red-700 text-white border-red-700'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      1/2027
+                    </button>
                   </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-slate-600 uppercase font-mono">
+                    Report N.
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newReportTargetNumber}
+                    onChange={(e) =>
+                      setNewReportTargetNumber(
+                        Math.max(1, parseInt(e.target.value, 10) || 1)
+                      )
+                    }
+                    className="w-20 h-9 px-2 text-base font-black text-slate-950 bg-white border border-emerald-400 rounded-md focus:ring-2 focus:ring-emerald-600 text-center font-mono shadow-2xs"
+                  />
+                  <span className="text-lg font-black text-slate-600">/</span>
+                  <input
+                    type="number"
+                    min={2025}
+                    max={2099}
+                    value={newReportTargetYear}
+                    onChange={(e) => {
+                      const y = parseInt(e.target.value, 10);
+                      if (Number.isFinite(y) && y >= 2025 && y <= 2099) {
+                        setNewReportTargetYear(y);
+                      }
+                    }}
+                    className="w-24 h-9 px-2 text-base font-black text-slate-950 bg-white border border-emerald-400 rounded-md focus:ring-2 focus:ring-emerald-600 text-center font-mono shadow-2xs"
+                  />
                   <span className="text-[11px] text-emerald-900 italic">
-                    (Storico archiviato: max N.{' '}
-                    {Math.max(
-                      ...(historyReports
-                        .map((e) => Number(e.report?.numeroReport) || 0)
-                        .filter((n) => n > 0)),
-                      35
-                    )}
-                    )
+                    {(() => {
+                      const maxForYear = getMaxArchivedReportNumberForYear(newReportTargetYear);
+                      return maxForYear > 0
+                        ? `(Archivio ${newReportTargetYear}: max N. ${maxForYear}/${newReportTargetYear})`
+                        : `(Nessun report ${newReportTargetYear} ancora archiviato: riparte da 1/${newReportTargetYear})`;
+                    })()}
                   </span>
                 </div>
               </div>
@@ -7010,7 +7089,7 @@ export default function App() {
                     <strong>azzerati e ripuliti</strong>.
                   </li>
                   <li>
-                    Viene inserito <strong>unicamente il nuovo numero progressivo N. {newReportTargetNumber}</strong>.
+                    Viene inserito <strong>unicamente il nuovo numero progressivo N. {newReportTargetNumber}/{newReportTargetYear}</strong>.
                   </li>
                   <li>
                     Il modulo sarà subito pronto per la compilazione del nuovo servizio da zero.
@@ -7032,7 +7111,7 @@ export default function App() {
                       />
                       <div className="flex-1">
                         <span className="font-bold text-blue-950 block">
-                          Archivia prima una copia del report attuale (N. {report.numeroReport ?? '—'}) nello storico locale se non già archiviata
+                          Archivia prima una copia del report attuale (N. {formatReportNumber(report)}) nello storico locale se non già archiviata
                         </span>
                         {archiveStatus.isIdentical ? (
                           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-emerald-800 font-medium bg-emerald-100/70 border border-emerald-300 rounded px-2.5 py-1">
@@ -7071,7 +7150,7 @@ export default function App() {
                 className="px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 rounded-md transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
               >
                 <FilePlus2 className="w-4 h-4" />
-                <span>Conferma e Crea Nuovo Report N. {newReportTargetNumber}</span>
+                <span>Conferma e Crea Nuovo Report N. {newReportTargetNumber}/{newReportTargetYear}</span>
               </button>
             </div>
           </div>

@@ -12,6 +12,8 @@ import {
   alignSquadraToRosterOrder,
   formatDateExtendedIT,
   formatDateIT,
+  formatReportNumber,
+  getReportYear,
   indexToAlpha,
 } from '../types/report';
 import { extractTaggedSubjectsFromText } from './reportHistoryMemory';
@@ -357,7 +359,7 @@ export async function buildReportPdfDoc(
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `REPORT DI SERVIZIO n. ${report.numeroReport ?? 36}`,
+    `REPORT DI SERVIZIO n. ${formatReportNumber(report)}`,
     pageW / 2,
     cursorY + 6.8,
     { align: 'center' }
@@ -958,8 +960,9 @@ export async function buildReportPdfDoc(
   }
 
   const safeNum = String(report.numeroReport ?? 36).padStart(2, '0');
+  const repYear = getReportYear(report);
   const safeDate = (report.data || 'data').replace(/-/g, '.');
-  const fileName = `${safeNum}_Report_Servizio_MXP_${safeDate}.pdf`;
+  const fileName = `${safeNum}_${repYear}_Report_Servizio_MXP_${safeDate}.pdf`;
 
   return { doc, fileName };
 }

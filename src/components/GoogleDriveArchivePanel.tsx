@@ -15,6 +15,8 @@ import {
   CorporateHeaderConfig,
   ServiceReportData,
   formatDateIT,
+  formatReportNumber,
+  getReportYear,
 } from '../types/report';
 import { HistoricalReportEntry } from '../utils/reportHistoryMemory';
 import { generateReportPdfBlob } from '../utils/pdfGenerator';
@@ -207,12 +209,13 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
         totalEngagements
       );
 
+      const targetSubfolder = String(getReportYear(report));
       const { pdfFile, jsonFile, targetFolderName } = await archiveReportToSharedDriveFolder(
         folderId,
         localEntry,
         blob,
         fileName,
-        '2026'
+        targetSubfolder
       );
 
       setDriveFiles((prev) => [pdfFile, jsonFile, ...prev]);
@@ -429,14 +432,14 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
         </div>
       </div>
 
-      {/* Indicatore Destinazione Archiviazione 2026 e Sottocartelle Scansionate */}
+      {/* Indicatore Destinazione Archiviazione Anno Corrente e Sottocartelle Scansionate */}
       <div className="mt-3.5 p-3 bg-slate-50 border border-slate-200 rounded-md flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-slate-800">
           <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-            📁 Destinazione: Sottocartella &quot;2026&quot;
+            📁 Destinazione: Sottocartella &quot;{getReportYear(report)}&quot;
           </span>
           <span className="text-slate-600">
-            I report successivi (dal N. 36 in avanti) vengono archiviati in continuità nella sottocartella <strong>2026</strong>.
+            Il report <strong>N. {formatReportNumber(report)}</strong> viene archiviato nella sottocartella <strong>{getReportYear(report)}</strong>.
           </span>
         </div>
 
@@ -487,7 +490,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
       {driveFiles.length > 0 && (
         <div className="mt-4 pt-3 border-t border-slate-200">
           <div className="text-xs font-bold text-slate-800 mb-2">
-            File presenti nella cartella e sottocartelle (2025, 2026) ({driveFiles.length}):
+            File presenti nella cartella e sottocartelle (2025, 2026, 2027) ({driveFiles.length}):
           </div>
           <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto">
             {driveFiles.slice(0, 16).map((f) => (
@@ -518,26 +521,26 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-300 rounded-lg max-w-md w-full p-5 shadow-xl">
             <h3 className="text-base font-bold text-slate-900">
-              Conferma Archiviazione nella Sottocartella &quot;2026&quot;
+              Conferma Archiviazione nella Sottocartella &quot;{getReportYear(report)}&quot;
             </h3>
             <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-              Stai per caricare e archiviare nella <strong>sottocartella 2026</strong> della cartella di Google Drive (
+              Stai per caricare e archiviare nella <strong>sottocartella {getReportYear(report)}</strong> della cartella di Google Drive (
               <code className="font-mono-tabular text-slate-900">
                 {folderInfo?.name || folderId}
               </code>
-              ) i seguenti file del servizio N. {report.numeroReport ?? 36} del{' '}
+              ) i seguenti file del servizio N. {formatReportNumber(report)} del{' '}
               <strong>{formatDateIT(report.data)}</strong>:
             </p>
             <ul className="mt-2.5 space-y-1 text-xs font-mono-tabular bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-800">
               <li>
-                1. Report_Servizio_N{report.numeroReport ?? 36}_{report.data || 'Aeroporto'}.pdf (PDF A4)
+                1. {String(report.numeroReport ?? 36).padStart(2, '0')}_{getReportYear(report)}_Report_Servizio_MXP_{report.data || 'Aeroporto'}.pdf (PDF A4)
               </li>
               <li>
-                2. Report_Servizio_N{report.numeroReport ?? 36}_{report.data || 'Aeroporto'}.json (Dati strutturati)
+                2. Report_Servizio_N{report.numeroReport ?? 36}_{getReportYear(report)}_CityAngels_{report.data || 'Aeroporto'}.json (Dati strutturati)
               </li>
             </ul>
             <p className="text-[11px] text-emerald-800 font-medium mt-2 bg-emerald-50 p-2 rounded border border-emerald-200">
-              ✓ Continuità storica garantita: i file verranno posizionati nella cartella <strong>2026</strong> insieme agli altri report dell&apos;anno.
+              ✓ Continuità storica garantita: i file verranno posizionati nella cartella <strong>{getReportYear(report)}</strong> insieme agli altri report dell&apos;anno.
             </p>
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
@@ -552,7 +555,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
                 onClick={executeConfirmedDriveArchive}
                 className="px-4 py-2 text-xs font-semibold text-white bg-[#c8102e] hover:bg-[#a50d26] rounded-md cursor-pointer"
               >
-                Conferma e Archivia in 2026
+                Conferma e Archivia in {getReportYear(report)}
               </button>
             </div>
           </div>

@@ -106,16 +106,18 @@ export function getDirectDriveFileUrl(
   }
 
   const repNum = Number(entry.report?.numeroReport) || 0;
-  const is2025 =
-    (entry.report?.data || '').startsWith('2025') ||
-    (entry.fileName || '').includes('2025');
-  const targetYear = is2025 ? '2025' : '2026';
+  const entryYearMatch =
+    (entry.report?.annoReport ? String(entry.report.annoReport) : '') ||
+    (entry.report?.data || '').match(/\b(20\d{2})\b/)?.[1] ||
+    (entry.fileName || '').match(/\b(20\d{2})\b/)?.[1] ||
+    '2026';
+  const targetYear = entryYearMatch;
 
   if (driveFiles && driveFiles.length > 0) {
     const match = driveFiles.find((f) => {
       const fn = f.name.toLowerCase();
       const fp = (f.folderPath || '').toLowerCase();
-      const fYear = fp.includes('2025') || fn.includes('2025') ? '2025' : '2026';
+      const fYear = fp.match(/\b(20\d{2})\b/)?.[1] || fn.match(/\b(20\d{2})\b/)?.[1] || '2026';
       if (fYear !== targetYear) return false;
       const numMatch =
         fn.match(/(?:report|servizio|turno|verbale|n|num|n°|no)[._\s-]*(\d+)/i) ||
@@ -149,15 +151,17 @@ export function getDirectDriveDownloadUrl(
     return `https://drive.google.com/uc?export=download&id=${directId}`;
   }
   const repNum = Number(entry.report?.numeroReport) || 0;
-  const is2025 =
-    (entry.report?.data || '').startsWith('2025') ||
-    (entry.fileName || '').includes('2025');
-  const targetYear = is2025 ? '2025' : '2026';
+  const entryYearMatch =
+    (entry.report?.annoReport ? String(entry.report.annoReport) : '') ||
+    (entry.report?.data || '').match(/\b(20\d{2})\b/)?.[1] ||
+    (entry.fileName || '').match(/\b(20\d{2})\b/)?.[1] ||
+    '2026';
+  const targetYear = entryYearMatch;
   if (driveFiles && driveFiles.length > 0) {
     const match = driveFiles.find((f) => {
       const fn = f.name.toLowerCase();
       const fp = (f.folderPath || '').toLowerCase();
-      const fYear = fp.includes('2025') || fn.includes('2025') ? '2025' : '2026';
+      const fYear = fp.match(/\b(20\d{2})\b/)?.[1] || fn.match(/\b(20\d{2})\b/)?.[1] || '2026';
       if (fYear !== targetYear) return false;
       const numMatch =
         fn.match(/(?:report|servizio|turno|verbale|n|num|n°|no)[._\s-]*(\d+)/i) ||
@@ -1074,19 +1078,18 @@ export async function scanDriveHierarchyRecursively(
 
     const folderName = (file.folderPath || '').toLowerCase();
     const fileName = file.name.toLowerCase();
-    let is2025 = folderName.includes('2025') || fileName.includes('2025');
-    let is2026 = folderName.includes('2026') || fileName.includes('2026');
-
-    if (!is2025 && !is2026) {
-      is2026 = true; // default to 2026
-    }
+    const detectedFileYear =
+      folderName.match(/\b(20\d{2})\b/)?.[1] ||
+      fileName.match(/\b(20\d{2})\b/)?.[1] ||
+      '2026';
+    const is2025 = detectedFileYear === '2025';
 
     const numMatch =
       file.name.match(/(?:report|servizio|turno|verbale|n|num|n°|no)[._\s-]*(\d+)/i) ||
       file.name.match(/^(\d+)[._\s-]/) ||
       file.name.match(/[._\s-](\d+)(?:\.pdf|\.docx|\.doc|\.json|$)/i) ||
       file.name.match(/(\d+)/);
-    let num = numMatch ? parseInt(numMatch[1], 10) : (is2025 ? 1 : 36);
+    let num = numMatch ? parseInt(numMatch[1], 10) : (is2025 || Number(detectedFileYear) >= 2027 ? 1 : 36);
 
     // Limite storico 2025: il ciclo 2025 si è chiuso con il report 27 (18 Dicembre 2025).
     if (is2025 && num > 27) continue;
@@ -1112,7 +1115,8 @@ export async function scanDriveHierarchyRecursively(
       }
     }
 
-    const targetKey = `${is2025 ? '2025' : '2026'}-${num}`;
+    const finalYear = String(extractedPdfData?.annoReport || detectedFileYear);
+    const targetKey = `${finalYear}-${num}`;
     const existingIndex = historicalReports.findIndex((r) => getReportNormalizedKey(r) === targetKey);
 
     // Se il file PDF contiene dati reali estratti (inclusi presenze totali certificate per report 38, 39 e successivi):
@@ -1385,7 +1389,8 @@ export async function archiveReportToSharedDriveFolder(
 
   const dateStr = reportEntry.report.data || 'servizio';
   const reportNum = reportEntry.report.numeroReport ?? 36;
-  const jsonFileName = `Report_Servizio_N${reportNum}_CityAngels_${dateStr}.json`;
+  const reportYear = subfolderName || (reportEntry.report.annoReport ? String(reportEntry.report.annoReport) : dateStr.match(/\b(20\d{2})\b/)?.[1] || '2026');
+  const jsonFileName = `Report_Servizio_N${reportNum}_${reportYear}_CityAngels_${dateStr}.json`;
   const jsonBlob = new Blob([JSON.stringify(reportEntry, null, 2)], {
     type: 'application/json',
   });
@@ -1478,13 +1483,20 @@ export async function deleteReportFilesFromDrive(
   if (folderId) {
     try {
       const { allFiles } = await scanDriveHierarchyRecursively(folderId);
+      const targetYear = reportDate?.match(/\b(20\d{2})\b/)?.[1] || '';
       const targetFiles = allFiles.filter((f) => {
         const lowerName = f.name.toLowerCase();
+        const lowerFolder = (f.folderPath || '').toLowerCase();
+        const fileYear = lowerFolder.match(/\b(20\d{2})\b/)?.[1] || lowerName.match(/\b(20\d{2})\b/)?.[1] || '';
+        // Sicurezza anno: se l'anno è noto, non toccare MAI i file di altri anni (es. eliminare 1/2027 non tocca 1/2026 o 1/2025)
+        if (targetYear && fileYear && fileYear !== targetYear) {
+          return false;
+        }
         // Check if report number matches
         const numMatch = lowerName.match(/(?:report|n|num|n°)[._\s-]*(\d+)/i) || lowerName.match(/^(\d+)[._\s-]/);
         const fileReportNum = numMatch ? parseInt(numMatch[1], 10) : null;
         
-        const matchesNum = fileReportNum === reportNum;
+        const matchesNum = fileReportNum === reportNum && (!targetYear || fileYear === targetYear);
         const matchesDate = reportDate ? (
           lowerName.includes(reportDate) || 
           lowerName.includes(reportDate.split('-').reverse().join('-')) ||

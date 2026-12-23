@@ -758,19 +758,29 @@ export function getReportNormalizedKey(item: HistoricalReportEntry): string {
   const fileName = (item?.fileName || '').trim();
   const idStr = (item?.id || '').trim();
 
-  // 1. Riconoscimento robusto dell'anno di riferimento (2025 vs 2026)
+  // 1. Riconoscimento robusto dell'anno di riferimento (2025, 2026, 2027, ...)
   let year = '';
-  const dateYearMatch = dataStr.match(/\b(2025|2026)\b/);
-  if (dateYearMatch) {
-    year = dateYearMatch[1];
-  } else if (dataStr.startsWith('2025') || dataStr.endsWith('/2025') || dataStr.endsWith('.2025')) {
-    year = '2025';
-  } else if (dataStr.startsWith('2026') || dataStr.endsWith('/2026') || dataStr.endsWith('.2026')) {
-    year = '2026';
-  } else if (fileName.includes('2025') || idStr.includes('2025')) {
-    year = '2025';
-  } else if (fileName.includes('2026') || idStr.includes('2026')) {
-    year = '2026';
+  const explicitYear = Number(r?.annoReport);
+  if (Number.isFinite(explicitYear) && explicitYear >= 2020 && explicitYear <= 2099) {
+    year = String(explicitYear);
+  }
+  if (!year) {
+    const dateYearMatch = dataStr.match(/\b(20\d{2})\b/);
+    if (dateYearMatch) {
+      year = dateYearMatch[1];
+    }
+  }
+  if (!year) {
+    const slashNumYear = String(r?.numeroReport ?? '').match(/\/\s*(20\d{2})\b/);
+    if (slashNumYear) {
+      year = slashNumYear[1];
+    }
+  }
+  if (!year) {
+    const fnYearMatch = fileName.match(/\b(20\d{2})\b/) || idStr.match(/\b(20\d{2})\b/);
+    if (fnYearMatch) {
+      year = fnYearMatch[1];
+    }
   }
 
   // 2. Estrazione pulita e univoca del numero di report
