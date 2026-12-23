@@ -209,7 +209,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
         totalEngagements
       );
 
-      const targetSubfolder = String(Math.max(2027, getReportYear(report)));
+      const targetSubfolder = String(getReportYear(report));
       const { pdfFile, jsonFile, targetFolderName } = await archiveReportToSharedDriveFolder(
         folderId,
         localEntry,
@@ -426,20 +426,20 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
             <span>
               {isArchivingDrive
                 ? 'Archiviazione su Drive...'
-                : `Archivia su Drive (${Math.max(2027, getReportYear(report))})`}
+                : 'Archivia dati su Drive'}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Indicatore Destinazione Archiviazione 2027 e Sottocartelle Scansionate */}
+      {/* Indicatore Destinazione Archiviazione per Anno e Sottocartelle Scansionate */}
       <div className="mt-3.5 p-3 bg-slate-50 border border-slate-200 rounded-md flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-slate-800">
           <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-            📁 Destinazione: Sottocartella &quot;{Math.max(2027, getReportYear(report))}&quot;
+            📁 Destinazione: Sottocartella &quot;{getReportYear(report)}&quot;
           </span>
           <span className="text-slate-600">
-            Il report <strong>N. {formatReportNumber(report)}</strong> viene archiviato nella sottocartella <strong>{Math.max(2027, getReportYear(report))}</strong>.
+            Il report <strong>N. {formatReportNumber(report)}</strong> viene archiviato nella sottocartella dell&apos;anno corrispondente (<strong>{getReportYear(report)}</strong>).
           </span>
         </div>
 
@@ -518,7 +518,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
 
       {/* Explicit Confirmation Modal before uploading/modifying files in the shared Google Drive folder */}
       {showConfirmUploadModal && (() => {
-        const archiveFolderYear = String(Math.max(2027, getReportYear(report)));
+        const archiveFolderYear = String(getReportYear(report));
         return (
           <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
             <div className="bg-white border border-slate-300 rounded-lg max-w-md w-full p-5 shadow-xl">
@@ -542,7 +542,7 @@ export const GoogleDriveArchivePanel: React.FC<GoogleDriveArchivePanelProps> = (
                 </li>
               </ul>
               <p className="text-[11px] text-emerald-800 font-medium mt-2 bg-emerald-50 p-2 rounded border border-emerald-200">
-                ✓ I file verranno salvati direttamente nella sottocartella <strong>{archiveFolderYear}</strong> già presente su Google Drive.
+                ✓ I file verranno salvati automaticamente nella sottocartella <strong>{archiveFolderYear}</strong> su Google Drive.
               </p>
               <div className="mt-5 flex items-center justify-end gap-2.5">
                 <button

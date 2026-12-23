@@ -2783,7 +2783,7 @@ export default function App() {
 
   const handleDriveQuickConnect = handleDriveToggleConnect;
 
-  // Archiviazione diretta nella sottocartella 2026 di Google Drive
+  // Archiviazione diretta nella sottocartella dell'anno del report su Google Drive (2026, 2027, ...)
   const handleArchiveToDrive2026 = async () => {
     try {
       setIsSavingToDrive(true);
@@ -2826,13 +2826,14 @@ export default function App() {
       );
 
       const localEntry = saveCurrentReportToHistory(false);
+      const targetYearFolder = String(getReportYear(report));
 
       const { pdfFile, jsonFile, targetFolderName } = await archiveReportToSharedDriveFolder(
         folderId,
         localEntry,
         pdfBlob,
         pdfFileName,
-        '2026'
+        targetYearFolder
       );
 
       setDriveFilesList((prev) => [pdfFile, jsonFile, ...prev]);
@@ -3647,11 +3648,11 @@ export default function App() {
             type="button"
             onClick={handleArchiveToDrive2026}
             disabled={isSavingToDrive}
-            title="Archivia sia il PDF A4 che il file JSON direttamente nella sottocartella 2026 di Google Drive"
+            title={`Archivia PDF A4 e JSON nella sottocartella ${getReportYear(report)} di Google Drive`}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-600 disabled:opacity-60 border border-blue-500 rounded transition-colors cursor-pointer shadow-xs"
           >
             <CloudUpload className="w-3.5 h-3.5 text-blue-200" />
-            <span>{isSavingToDrive ? 'Salvataggio Drive...' : 'Archivia su Drive (2026)'}</span>
+            <span>{isSavingToDrive ? 'Salvataggio Drive...' : 'Archivia dati su Drive'}</span>
           </button>
           <button
             type="button"
@@ -5496,11 +5497,11 @@ export default function App() {
                   type="button"
                   onClick={handleArchiveToDrive2026}
                   disabled={isSavingToDrive}
-                  title="Salva PDF e JSON direttamente nella sottocartella 2026 di Google Drive"
+                  title={`Salva PDF e JSON nella sottocartella ${getReportYear(report)} di Google Drive`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-600 disabled:opacity-60 border border-blue-500 rounded cursor-pointer shadow-xs"
                 >
                   <CloudUpload className="w-4 h-4 text-blue-200" />
-                  <span>{isSavingToDrive ? 'Salvataggio su Drive...' : 'Archivia su Drive (2026)'}</span>
+                  <span>{isSavingToDrive ? 'Salvataggio su Drive...' : 'Archivia dati su Drive'}</span>
                 </button>
                 <button
                   type="button"
